@@ -52,8 +52,8 @@ Configuration is validated strictly: unknown keys, wrong types, and malformed co
 
 | Dependency | Version | Notes |
 |---|---|---|
-| DeepSeek Harness | **0.2.0-rc.2** | DSH is in developer preview; re-test this plugin after upgrading DSH |
-| `@deepseek-ai/cordis` | ~4.0.4 | the host's vendored version |
+| DeepSeek Harness | **0.2.0-rc.2 – 0.2.1-rc.1** | DSH is in developer preview; re-test this plugin after upgrading DSH. `engines.dsh` declares `>=0.2.0-rc.2 <0.3.0` |
+| `@deepseek-ai/cordis` | ~4.0.5 | the host's vendored version |
 | Node.js | >= 22.19 | matches the DSH baseline |
 
 ## Installation
@@ -80,12 +80,12 @@ Loading it into a source build of the web UI (**optional**; requires a DSH check
 
 ```sh
 # Do not use master HEAD — the interfaces drift. Check out the matching tag.
-git clone --depth 1 --branch dsh-v0.2.0-rc.2 https://github.com/deepseek-ai/deepseek-harness
+git clone --depth 1 --branch dsh-v0.2.1-rc.1 https://github.com/deepseek-ai/deepseek-harness
 cd deepseek-harness && pnpm install
 pnpm dsh web --patch <absolute-path>/chat-assistant/dev.patch.yml --no-open --port 3800
 ```
 
-- The compatibility baseline is pinned to `dsh-v0.2.0-rc.2` (commit `639ed015397290b3745d163aafe02ffee4aa3f84`); after upgrading DSH, re-check the sidebar tab registration/close hooks and the draft-attachment contract;
+- Verified against both `0.2.0-rc.2` and `0.2.1-rc.1`: the contract surfaces are identical, so this plugin needs no per-version branch; either `dsh-v0.2.1-rc.1` or `dsh-v0.2.0-rc.2` works as the checkout. After upgrading DSH, re-check the sidebar tab registration/close hooks and the draft-attachment contract;
 - The module registry serves the built `lib/client.js`, not the sources — rebuild before reloading;
 - On this machine: port 3080 falls inside a Windows excluded range, hence 3800 in the example; the page and `/api` need the token printed in the startup log; `/plugins` bundle routes match the exact "path + query" string, so any extra parameter turns them into a 404.
 

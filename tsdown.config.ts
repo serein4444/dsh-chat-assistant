@@ -36,7 +36,9 @@ export default defineConfig([
     target: 'es2024',
     // React is a module-table baseline (implicit for every dynamic bundle);
     // it stays an external require and must not be resolved at build time.
-    external: ['react'],
+    // `deps.neverBundle` is the current option name; the old `external` is
+    // deprecated in tsdown 0.22 and warns on every build.
+    deps: { neverBundle: ['react'] },
     // Declaration for this face is emitted by `tsc -p tsconfig.client.dts.json`
     // (see the build script); tsdown's dts here only writes a stray map.
     dts: false,

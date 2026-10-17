@@ -1,6 +1,18 @@
 # 更新日志
 
-本项目遵循语义化版本。第三方插件，兼容 DeepSeek Harness 0.2.0-rc.2。
+本项目遵循语义化版本。第三方插件，兼容 DeepSeek Harness 0.2.0-rc.2 – 0.2.1-rc.1。
+
+## 1.0.4
+
+适配 DeepSeek Harness **0.2.1-rc.1**（cordis 4.0.5）。**无功能变更，无代码改动**：新平台的全部契约面经实测兼容，本版只更新靶点与元数据。
+
+- 依赖基线升至 `0.2.1-rc.1`（全部 `@deepseek-ai/dsh-*` 同版本）；`peerDependencies` 的 cordis 升至 `~4.0.5`；
+- 新增 `engines.dsh: ">=0.2.0-rc.2 <0.3.0"`：声明已验证的 DSH 版本窗口。DSH 0.2.1 起新增该门禁——声明后由它单独决定，不满足则插件被拒绝加载并提示版本不符；
+- `tsdown.config.ts`：`external` → `deps.neverBundle`，消除 tsdown 0.22 的弃用警告；
+- 重新生成 `pnpm-lock.yaml`（pnpm 11.25.0）；
+- 新增 `pnpm-workspace.yaml`：以逐包 `minimumReleaseAgeExclude` 豁免本版涉及的 77 个新包。pnpm 11 内置供应链冷却策略（新发布包需过 1 天），0.2.1-rc.1 刚发布会被拦下；豁免清单精确到 `包@版本`，全局策略对未列的包仍然生效。
+
+**兼容性核对（0.2.1-rc.1 实测）**：`sidebar.right.pane.tab` 席位与 `keepMounted`、`registerCloseHandler`/`closeIn`/`tabsIn`/`mounted`、`conversation.content` 工厂（仍只输出 body，props `{variant, phase, hero}` 未变）、草稿附件 API、`sessions.fork`/`rename`/`selectModel`/`archiveSession` 全部保留，签名一致。typecheck（宿主/浏览器/声明三面）、构建与产物均无变化。
 
 ## 1.0.3
 
