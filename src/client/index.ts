@@ -25,25 +25,29 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remotes'
 import type { SessionListState, SessionReference } from '@deepseek-ai/dsh-api-session-controller/client'
-import type { ModelCatalog } from '@deepseek-ai/dsh-api-session-controller/types'
 import type {} from '@deepseek-ai/dsh-api-session-controller/remote'
+import type {} from '@deepseek-ai/dsh-api-settings-controller/remote'
+import type { ModelCatalog } from '@deepseek-ai/dsh-api-settings-controller/types'
 import type {} from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type {} from '@deepseek-ai/dsh-api-workspace-controller/remote'
+import type { SyncedConfig } from '@deepseek-ai/dsh-client-config/types'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-commands/client'
-import type { ConversationViewsProps, DraftAttachmentId } from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type { ConversationViewsProps, DraftAttachmentId, WorkspaceSelectedHandler } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { ClientSessionContext } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
 import type { ResourceProvider } from '@deepseek-ai/dsh-client-resources/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
-import type { PropsRenderFactories, PropsRenderSlots, PropsRuntime, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsRenderFactories, PropsRenderSlots, PropsRuntime, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SidebarRightTabDefinition } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
+import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { createElement, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
-import { normalizeConfig, type ChatAssistantConfig } from '../config.ts'
+import { resolveClientConfig } from '../config.ts'
 import { addAuxChild, auxChildrenOf, nextAuxOrdinal, ownerOfChild, pruneAuxChildren, removeAuxChild } from './registry.ts'
 import { en, NS, zh, type ChatAssistantKey } from './locales.ts'
+import type { ChatAssistantConfig } from '../types.ts'
 
 declare module '@deepseek-ai/dsh-api-session-controller/client' {
   interface SessionReferenceSourceMap {
@@ -52,7 +56,7 @@ declare module '@deepseek-ai/dsh-api-session-controller/client' {
   }
 }
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     'chat-assistant': ChatAssistantKey
   }
@@ -61,7 +65,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
     auxchat: AuxChatResource
   }
   interface SlotMap {
-    'chat-assistant.conversation': { kind: 'single'; scope: 'session' }
+    'chat-assistant.conversation': { kind: 'single'; scope: 'session'; inject: AuxChatInjected }
   }
 }
 
@@ -71,8 +75,8 @@ export const name = 'dsh-chat-assistant-client'
 /** Browser services this face consumes. */
 export const inject = [
   'commandUi', 'conversation', 'locale', 'resources', 'sessions',
-  'sidebarRight', 'sidebarRightTabs', 'slots',
-  'remote', 'remote.session', 'remote.workspace',
+  'sidebarRight', 'sidebarRightTabs', 'slots', 'uiWorkspace',
+  'remote', 'remote.models', 'remote.session', 'remote.workspace',
 ]
 
 /** Resource-address prefix of this plugin's aux-chat tab. */
@@ -195,12 +199,18 @@ interface ConversationLikeState {
   readonly activeTargets: ReadonlySet<string>
 }
 
+/** Navigation injected into the child-Session Conversation host. */
+interface AuxChatInjected {
+  /** What a Workspace picked in the blank Hero does in this embedded occurrence. */
+  readonly openWorkspace: WorkspaceSelectedHandler
+}
+
 /** Props supplied to the child-Session Conversation host. */
 export type AuxConversationPanelProps = PropsRuntime<'chat-assistant.conversation'> & PropsRenderFactories
 
 /** Render the shared Conversation content for one explicitly provided fork session. */
 function AuxConversationPanel({
-  sessionId, useSession, useConversation, useSessions, renderFactorySlot,
+  sessionId, useSession, useConversation, useSessions, renderFactorySlot, openWorkspace,
 }: AuxConversationPanelProps): ReactNode {
   const session = useSession((value: SessionLikeState) => value)
   const conversation = useConversation((value: ConversationLikeState) => value)
@@ -212,7 +222,9 @@ function AuxConversationPanel({
   const settling = shellPhase === 'blank' && session.openState === 'loading' && summaryBlank !== true
   const hero = shellPhase === 'blank' && (session.openState === 'open' || summaryBlank === true)
   const phase = settling ? 'settling' : hero ? 'hero' : 'active'
-  return renderFactorySlot('conversation.content', { variant: 'embedded', phase, hero }, {
+  return renderFactorySlot('conversation.content', {
+    variant: 'embedded', phase, hero, onWorkspaceSelected: openWorkspace,
+  }, {
     slots: { views: FixedChatConversationView },
   })
 }
@@ -528,19 +540,12 @@ function AuxHeaderControls(props: AuxHeaderControlsProps): ReactNode {
   const [menuOpen, setMenuOpen] = useState(false)
   const [models, setModels] = useState<MenuModels>(undefined)
   const wrapperRef = useRef<HTMLSpanElement | null>(null)
-  const [hasAux, setHasAux] = useState(false)
-  useEffect(() => {
-    // Inside an aux conversation the controls act on its family: look through
-    // the child to the parent that owns it.
-    const family = (ownerOfChild(props.sessionId) ?? props.sessionId) as SessionId
-    const refresh = (): void => {
-      const ids = new Set(Object.keys(props.useSessions.getSnapshot().byId))
-      setHasAux(pruneAuxChildren(family, ids).length > 0)
-    }
-    const unsubscribe = props.useSessions.subscribe(refresh)
-    refresh()
-    return unsubscribe
-  }, [props.sessionId, props.useSessions])
+  // Standard props expose `useSessions` as a React selector hook in 0.3.
+  // Inside an aux conversation the controls act on its family: look through
+  // the child to the parent that owns it. The selector stays side-effect free.
+  const sessionsById = props.useSessions(state => state.byId)
+  const family = (ownerOfChild(props.sessionId) ?? props.sessionId) as SessionId
+  const hasAux = auxChildrenOf(family).some(entry => Object.hasOwn(sessionsById, entry.childId))
 
   useEffect(() => {
     if (!menuOpen) return
@@ -655,10 +660,9 @@ function AuxHeaderControls(props: AuxHeaderControlsProps): ReactNode {
  * Browser plugin body (方案 B): register the tab surface, the header menu,
  * the selection chip, the `/side` contribution, and lifecycle cleanup.
  * @param ctx - browser root context carrying the injected services.
- * @param config - the composed row config.
+ * @param config - DSH-synced volatile configuration references from the Host schema.
  */
-export function apply(ctx: Context, config: unknown): void {
-  const settings = normalizeConfig(config)
+export function apply(ctx: Context, config: SyncedConfig<ChatAssistantConfig>): void {
   const t = ctx.locale.bind(NS)
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'dsh-chat-assistant: locale dictionary')
 
@@ -894,11 +898,13 @@ export function apply(ctx: Context, config: unknown): void {
 
   /** Bridge to the concrete controller face: several attachment verbs ship off the public IConversation interface. */
   const conversationBridge = () => ctx.conversation as unknown as {
-    createDrafts(sessionId: SessionId, files: readonly File[]): ReadonlyArray<{ readonly id: DraftAttachmentId }>
+    createDrafts(sessionId: SessionId, files: readonly File[], uploadImages: boolean): ReadonlyArray<{ readonly id: DraftAttachmentId }>
     releaseDraftAttachment(id: DraftAttachmentId): void
   }
   const createDraftFiles = (childId: SessionId, files: readonly File[]): ReadonlyArray<{ readonly id: DraftAttachmentId }> =>
-    conversationBridge().createDrafts(childId, files)
+    // Auxiliary chats are ordinary Sessions, so hosted uploads are allowed.
+    // Generated markdown drafts always take the file-upload path regardless.
+    conversationBridge().createDrafts(childId, files, true)
 
   /** Per-aux pending merged quote: the staged attachment id and its collected texts. */
   const pendingQuotes = new Map<string, { readonly attachmentId: DraftAttachmentId, readonly items: readonly string[] }>()
@@ -1139,7 +1145,11 @@ export function apply(ctx: Context, config: unknown): void {
       if (signal.aborted) return
       let reference: SessionReference
       try {
-        reference = ctx.sessions.retain(childId, { source: 'auxChat', signal })
+        reference = ctx.sessions.retain(childId, {
+          source: 'auxChat',
+          facets: { conversation: true },
+          signal,
+        })
       } catch (error: unknown) {
         const message = error instanceof Error ? error.message : String(error)
         showNotice(`辅助对话会话保留失败：${message}`)
@@ -1171,7 +1181,15 @@ export function apply(ctx: Context, config: unknown): void {
     scope.effect(() => scope.slots.inject('sidebar.right.pane.tab', () => scope.slots.register({
       name: 'sidebar.right.pane.tab',
       key: AUX_CHAT_TAB_ID,
-      children: { 'chat-assistant.conversation': { kind: 'single', scope: 'session' } },
+      children: {
+        'chat-assistant.conversation': {
+          kind: 'single',
+          scope: 'session',
+          inject: {
+            openWorkspace: (workspaceId, adopt) => ctx.uiWorkspace.openWorkspace(workspaceId, adopt),
+          } satisfies AuxChatInjected,
+        },
+      },
       inject: () => ({}),
     }, AuxChatTabBody)), 'dsh-chat-assistant: aux tab body')
     scope.effect(() => scope.slots.inject('chat-assistant.conversation', () => scope.slots.register({
@@ -1207,7 +1225,7 @@ export function apply(ctx: Context, config: unknown): void {
         attachConstraintManually(target)
       },
       loadModels: async () => {
-        const result = await ctx.remote.session.modelCatalog()
+        const result = await ctx.remote.models.catalog()
         if (!result.ok) throw new Error(`${result.error.code}: ${result.error.message}`)
         return result.value
       },
@@ -1253,22 +1271,49 @@ export function apply(ctx: Context, config: unknown): void {
 
   // C) Selection chip: select text anywhere in the conversation, click the
   //    chip, and the passage lands in the auxiliary composer as a DRAFT.
-  if (settings.selectionChip) {
-    ctx.effect(() => installSelectionChip(t, handOffSelection), 'dsh-chat-assistant: selection chip')
-  }
-
   // D) Bare slash commands as client-side contributions (no host command
   //    needed): open or focus the latest aux chat of the receiving session.
-  //    Every configured name registers (defaults: /side and /btw synonym).
-  for (const commandName of settings.commandNames) {
-    ctx.effect(() => ctx.commandUi.register({
-      name: commandName,
-      label: () => t('menu.open'),
-      description: () => '打开当前会话的辅助对话（停靠在右侧栏；关闭即归档）',
-      available: (session: ClientSessionContext): boolean => true,
-      ui: { kind: 'action', run: (session: ClientSessionContext): void => { openLatest(session.sessionId as SessionId) } },
-    }), `dsh-chat-assistant: /${commandName} contribution`)
-  }
+  //    Both surfaces follow DSH's synced configuration references: the browser
+  //    receives updated values in place rather than a remounted raw config.
+  ctx.effect(() => {
+    let disposeChip: (() => void) | undefined
+    let disposeCommands: (() => void)[] = []
+    let commandKey: string | undefined
+    const sync = (): void => {
+      const settings = resolveClientConfig(config)
+      if (settings.selectionChip) {
+        disposeChip ??= installSelectionChip(t, handOffSelection)
+      } else {
+        disposeChip?.()
+        disposeChip = undefined
+      }
+      const nextKey = JSON.stringify(settings.commandNames)
+      if (nextKey === commandKey) return
+      for (const dispose of disposeCommands) dispose()
+      disposeCommands = []
+      commandKey = nextKey
+      for (const commandName of settings.commandNames) {
+        disposeCommands.push(ctx.commandUi.register({
+          name: commandName,
+          label: () => t('menu.open'),
+          description: () => '打开当前会话的辅助对话（停靠在右侧栏；关闭即归档）',
+          available: (_session: ClientSessionContext): boolean => true,
+          ui: { kind: 'action', run: (session: ClientSessionContext): void => { openLatest(session.sessionId as SessionId) } },
+        }))
+      }
+    }
+    sync()
+    const stopCommands = config.commandNames.subscribe(sync)
+    const stopChip = config.selectionChip.subscribe(sync)
+    return () => {
+      stopCommands()
+      stopChip()
+      for (const dispose of disposeCommands) dispose()
+      disposeCommands = []
+      disposeChip?.()
+      disposeChip = undefined
+    }
+  }, 'dsh-chat-assistant: live configuration')
 
   // E) Catalog reconcile — keep registry, catalog, and open tabs consistent.
   //    A child that left the catalog (archived anywhere, e.g. the left list) is

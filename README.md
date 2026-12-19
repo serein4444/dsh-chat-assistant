@@ -46,15 +46,16 @@ DeepSeek Harness（DSH）第三方插件：**辅助对话**。从主会话 fork 
         selectionChip: true         # 划词浮条开关
 ```
 
-配置强校验：未知键、错误类型、非法命令名都会在加载时显式报错。0.1.x 的 `provider` / `label` / `standbyPrompt` / `agentOptions` / `autoFloat` / `floatRect` 已随架构移除，携带旧键会报错提示。
+配置强校验：未知键、错误类型、非法或重复的命令名都会显式报错。DSH 0.3 起，两个字段由宿主 `Config` Schema 声明为 volatile，经 `SyncedConfig` 投影为浏览器侧的引用；`selectionChip` 与已注册命令会随配置更新原地生效。0.1.x 的 `provider` / `label` / `standbyPrompt` / `agentOptions` / `autoFloat` / `floatRect` 已随架构移除，携带旧键会报错提示。
 
 ## 兼容性
 
 | 依赖 | 版本 | 说明 |
 |---|---|---|
-| DeepSeek Harness | **0.2.0-rc.2 – 0.2.1-rc.1** | DSH 处于 developer preview，升级 dsh 后需回归本插件；`engines.dsh` 声明 `>=0.2.0-rc.2 <0.3.0` |
-| `@deepseek-ai/cordis` | ~4.0.5 | 宿主 vendored 独立版本 |
-| Node.js | >= 22.19 | 与 DSH 基线一致 |
+| DeepSeek Harness | **0.3.0-rc.4** | DSH 处于 developer preview，升级 dsh 后需回归本插件；`engines.dsh` 声明 `^0.3.0-rc.4`（不再支持 0.2.x） |
+| `@deepseek-ai/cordis` | ~4.2.1 | 宿主 vendored 独立版本 |
+| `@deepseek-ai/schemastery` | ~3.20.1 | 宿主 `Config` Schema 的运行时依赖 |
+| Node.js | `^24.22.3 \|\| >=26.13.1` | 与 DSH 0.3 基线一致 |
 
 ## 安装
 
@@ -80,20 +81,20 @@ pnpm typecheck
 
 ```sh
 # 不要用 master HEAD：接口会漂移；按 tag 取与兼容基线一致的版本
-git clone --depth 1 --branch dsh-v0.2.1-rc.1 https://github.com/deepseek-ai/deepseek-harness
+git clone --depth 1 --branch dsh-v0.3.0-rc.4 https://github.com/deepseek-ai/deepseek-harness
 cd deepseek-harness && pnpm install
 pnpm dsh web --patch <绝对路径>/chat-assistant/dev.patch.yml --no-open --port 3800
 ```
 
-- 已实测兼容 `0.2.0-rc.2` 与 `0.2.1-rc.1`，两版契约面一致，本插件代码无需分支；源码检出取 `dsh-v0.2.1-rc.1` 或 `dsh-v0.2.0-rc.2` 均可；升级 DSH 后需回归右栏 tab 注册/关闭钩子与草稿附件契约；
+- 已在 DSH **0.3.0-rc.4** 实测：源码检出应与验证的 DSH 版本一致；升级 DSH 后需回归右栏 tab 注册/关闭钩子、SyncedConfig、保留 facet 与草稿附件契约；
 - 模块注册表服务 `lib/client.js` 而非源码，改动后需重新 build 再刷新；
 - 本机注意：3080 端口落在 Windows 保留段，示例用 3800；页面与 `/api` 需启动日志中 URL 的 token；`/plugins` bundle 路由按「路径+查询串」精确匹配，附加额外参数即 404。
 
 ## 架构速览
 
-- **双面包体**：宿主面 `lib/index.js` 有意为空（全部客户端编排——`sessions.fork`、rename、selectModel、archiveSession 都是客户端远端）；浏览器面 `lib/client.js` 为 CJS 闭包工厂（`window.__ModuleLoader__.load`），对 `@deepseek-ai/*` 全部 type-only import，零运行时依赖。
+- **双面包体**：宿主面 `lib/index.js` 只负责 Schemastery `Config` Schema 与未知键拒绝，不做会话编排；浏览器面 `lib/client.js` 为 CJS 闭包工厂（`window.__ModuleLoader__.load`），对 `@deepseek-ai/*` 全部 type-only import，仅从宿主模块表加载 `react`。`sessions.fork`、rename、selectModel、archiveSession 都是客户端远端。
 - **父→子注册表**：fork 无平台级父子链，localStorage `dsh.chat-assistant.registry.v1` 记录 parent→children（标签、编号、创建时间），驱动多开编号、家族解析（在辅助对话内操作主会话家族）与生命周期对账。
-- **引用与约束**走平台原生草稿附件通道（`createDrafts` + `addAttachments`，选中即上传），随消息原生序列化，不经自绘状态。
+- **引用与约束**走平台原生草稿附件通道（`createDrafts(sessionId, files, uploadImages)` + `addAttachments`，选中即上传），随消息原生序列化，不经自绘状态。
 
 ## 已知限制
 

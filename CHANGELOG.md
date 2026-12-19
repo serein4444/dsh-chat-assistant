@@ -1,6 +1,19 @@
 # 更新日志
 
-本项目遵循语义化版本。第三方插件，兼容 DeepSeek Harness 0.2.0-rc.2 – 0.2.1-rc.1。
+本项目遵循语义化版本。第三方插件，当前适配 DeepSeek Harness 0.3.0-rc.4。
+
+## 1.0.5
+
+适配 DeepSeek Harness **0.3.0-rc.4**（cordis 4.2.1）。0.3 调整了浏览器插件配置、Conversation 工厂、会话保留与模型目录契约；本版完成迁移，产品主流程保持不变。
+
+- **依赖与运行时门禁**：全部 `@deepseek-ai/dsh-*` 开发依赖升至 `0.3.0-rc.4`，补齐 `dsh-api-settings-controller`、`dsh-client-config`、`dsh-client-store`、`dsh-client-ui-workspace`；cordis `~4.2.1`；新增运行时依赖 `@deepseek-ai/schemastery ~3.20.1`。`engines.dsh` 改为 `^0.3.0-rc.4`（不再支持 0.2.x），Node 改为 `^24.22.3 || >=26.13.1`，React 类型升至 19.3，构建目标 `node24`，CI Node 固定到 `24.22.3`。
+- **配置迁移到 `SyncedConfig`**：宿主不再是无 Schema 的空入口，而是导出 Schemastery `Config`，把 `commandNames` / `selectionChip` 声明为 volatile 字段并同步到浏览器；客户端 `apply(ctx, config)` 读取稳定的同步引用、校验快照，并跟随引用更新重注册划词浮条和斜杠命令。未知键仍由宿主校验拒绝，非法/重复命令名报错。
+- **模型目录**：改用 `remote.models.catalog()`，`ModelCatalog` 类型改从 `@deepseek-ai/dsh-api-settings-controller/types` 导入。
+- **Conversation 与保留契约**：为 `conversation.content` 提供 `onWorkspaceSelected`，通过 `uiWorkspace` 注入子会话槽位；`sessions.retain` 明确请求 `facets: { conversation: true }`，否则嵌入会话看不到实时转录；`ui-slots` 统一走 `/client` 入口。
+- **标准 props**：`useSessions` 已不是可手动 `getSnapshot` / `subscribe` 的 observable，改为在头部控件组件内按 React 选择器 Hook 使用。
+- **草稿附件**：适配 `createDrafts(sessionId, files, uploadImages)` 的第三个必填参数；引文与约束仍走平台原生附件芯片，不占用输入框正文。
+
+**0.3.0-rc.4 桌面端实测**：`pnpm typecheck` 与 `pnpm run build` 通过；浏览器客户端激活、无 `dsh-chat-assistant` 相关报错；头部菜单含模型目录（新 `remote.models`）；新开辅助对话显示继承历史与《对话约束.md》芯片；两条不同划词合并为单颗 `对话引用 2条 …md`、重复划词不新增附件芯片；关闭辅助标签后子会话归档、左侧列表消失、localStorage 注册表清空；tab 内 `⋯` 工具条显示三项操作；输入 `/` 可见 `/side` 与 `/btw`。宿主 `Config` Schema 默认值、合法值、空数组、错误类型、非法名与未知键，以及客户端快照的默认值、自定义值、重复名与非法名均已单独验证。
 
 ## 1.0.4
 

@@ -24,16 +24,19 @@
  */
 import type { Context } from '@deepseek-ai/cordis';
 import type { SessionReference } from '@deepseek-ai/dsh-api-session-controller/client';
-import type { PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots';
+import type { SyncedConfig } from '@deepseek-ai/dsh-client-config/types';
+import type { WorkspaceSelectedHandler } from '@deepseek-ai/dsh-client-ui-conversation/client';
+import type { PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client';
 import type { SessionId } from '@deepseek-ai/dsh-session/types';
 import { type ChatAssistantKey } from './locales.ts';
+import type { ChatAssistantConfig } from '../types.ts';
 declare module '@deepseek-ai/dsh-api-session-controller/client' {
     interface SessionReferenceSourceMap {
         /** Retention owned by this plugin's aux-chat sidebar tab. */
         auxChat: unknown;
     }
 }
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
     interface LocaleNamespaceMap {
         'chat-assistant': ChatAssistantKey;
     }
@@ -45,6 +48,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
         'chat-assistant.conversation': {
             kind: 'single';
             scope: 'session';
+            inject: AuxChatInjected;
         };
     }
 }
@@ -57,13 +61,18 @@ interface AuxChatResource {
     readonly childId: SessionId;
     readonly reference: SessionReference;
 }
+/** Navigation injected into the child-Session Conversation host. */
+interface AuxChatInjected {
+    /** What a Workspace picked in the blank Hero does in this embedded occurrence. */
+    readonly openWorkspace: WorkspaceSelectedHandler;
+}
 /** Props supplied to the child-Session Conversation host. */
 export type AuxConversationPanelProps = PropsRuntime<'chat-assistant.conversation'> & PropsRenderFactories;
 /**
  * Browser plugin body (方案 B): register the tab surface, the header menu,
  * the selection chip, the `/side` contribution, and lifecycle cleanup.
  * @param ctx - browser root context carrying the injected services.
- * @param config - the composed row config.
+ * @param config - DSH-synced volatile configuration references from the Host schema.
  */
-export declare function apply(ctx: Context, config: unknown): void;
+export declare function apply(ctx: Context, config: SyncedConfig<ChatAssistantConfig>): void;
 export {};

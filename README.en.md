@@ -46,15 +46,16 @@ Override the `chat-assistant` row in your profile's `cordis.patch.yml` (restate 
         selectionChip: true         # show the selection chip
 ```
 
-Configuration is validated strictly: unknown keys, wrong types, and malformed command names all fail loudly at load. The 0.1.x keys (`provider`, `label`, `standbyPrompt`, `agentOptions`, `autoFloat`, `floatRect`) were removed with the architecture change and now raise an error.
+Configuration is validated strictly: unknown keys, wrong types, and malformed or duplicate command names all fail loudly. Since DSH 0.3 both fields are declared volatile in the Host `Config` schema and projected to the browser as `SyncedConfig` references; the selection chip and registered slash commands follow updates in place. The 0.1.x keys (`provider`, `label`, `standbyPrompt`, `agentOptions`, `autoFloat`, `floatRect`) were removed with the architecture change and now raise an error.
 
 ## Compatibility
 
 | Dependency | Version | Notes |
 |---|---|---|
-| DeepSeek Harness | **0.2.0-rc.2 – 0.2.1-rc.1** | DSH is in developer preview; re-test this plugin after upgrading DSH. `engines.dsh` declares `>=0.2.0-rc.2 <0.3.0` |
-| `@deepseek-ai/cordis` | ~4.0.5 | the host's vendored version |
-| Node.js | >= 22.19 | matches the DSH baseline |
+| DeepSeek Harness | **0.3.0-rc.4** | DSH is in developer preview; re-test this plugin after upgrading DSH. `engines.dsh` declares `^0.3.0-rc.4` (0.2.x is no longer supported) |
+| `@deepseek-ai/cordis` | ~4.2.1 | the host's vendored version |
+| `@deepseek-ai/schemastery` | ~3.20.1 | runtime dependency for the Host `Config` schema |
+| Node.js | `^24.22.3 \|\| >=26.13.1` | matches the DSH 0.3 baseline |
 
 ## Installation
 
@@ -80,20 +81,20 @@ Loading it into a source build of the web UI (**optional**; requires a DSH check
 
 ```sh
 # Do not use master HEAD — the interfaces drift. Check out the matching tag.
-git clone --depth 1 --branch dsh-v0.2.1-rc.1 https://github.com/deepseek-ai/deepseek-harness
+git clone --depth 1 --branch dsh-v0.3.0-rc.4 https://github.com/deepseek-ai/deepseek-harness
 cd deepseek-harness && pnpm install
 pnpm dsh web --patch <absolute-path>/chat-assistant/dev.patch.yml --no-open --port 3800
 ```
 
-- Verified against both `0.2.0-rc.2` and `0.2.1-rc.1`: the contract surfaces are identical, so this plugin needs no per-version branch; either `dsh-v0.2.1-rc.1` or `dsh-v0.2.0-rc.2` works as the checkout. After upgrading DSH, re-check the sidebar tab registration/close hooks and the draft-attachment contract;
+- Verified against DSH **0.3.0-rc.4**: use a matching checkout for source development. After upgrading DSH, re-check the sidebar tab registration/close hooks, `SyncedConfig`, retention facets, and the draft-attachment contract;
 - The module registry serves the built `lib/client.js`, not the sources — rebuild before reloading;
 - On this machine: port 3080 falls inside a Windows excluded range, hence 3800 in the example; the page and `/api` need the token printed in the startup log; `/plugins` bundle routes match the exact "path + query" string, so any extra parameter turns them into a 404.
 
 ## Architecture at a glance
 
-- **Dual-face package**: the host half `lib/index.js` is intentionally empty (everything is orchestrated client-side — `sessions.fork`, rename, selectModel, and archiveSession are all client remotes); the browser half `lib/client.js` is a CJS closure factory (`window.__ModuleLoader__.load`) with type-only imports from `@deepseek-ai/*` and zero runtime dependencies.
+- **Dual-face package**: the host half `lib/index.js` only owns the Schemastery `Config` schema and the unknown-key check; it performs no session orchestration. The browser half `lib/client.js` is a CJS closure factory (`window.__ModuleLoader__.load`) with type-only imports from `@deepseek-ai/*`; its only runtime import from the host module table is `react`. `sessions.fork`, rename, selectModel, and archiveSession are all client remotes.
 - **Parent → child registry**: a fork carries no platform-level parent link, so localStorage `dsh.chat-assistant.registry.v1` records parent → children (label, ordinal, creation time). It drives the numbering, family resolution (acting on the parent's family while inside an aux chat), and lifecycle reconciliation. Corrupted entries are discarded on read.
-- **Quotes and constraints** ride the platform's native draft-attachment channel (`createDrafts` + `addAttachments`, uploaded as soon as they are staged) and are serialized natively with the message — no custom draft state involved.
+- **Quotes and constraints** ride the platform's native draft-attachment channel (`createDrafts(sessionId, files, uploadImages)` + `addAttachments`, uploaded as soon as they are staged) and are serialized natively with the message — no custom draft state involved.
 
 ## Known limitations
 
